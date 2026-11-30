@@ -17,6 +17,7 @@
     <maven-jar-plugin.version>3.4.2</maven-jar-plugin.version>
   </properties>
   <dependencies>
+    <dependency><groupId>org.apache.kafka</groupId><artifactId>kafka-clients</artifactId><version>4.1.1</version></dependency>
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId><version>${jackson.version}</version>
     </dependency>

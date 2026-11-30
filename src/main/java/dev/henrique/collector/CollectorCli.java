@@ -10,15 +10,20 @@ public final class CollectorCli {
     private CollectorCli() { }
 
     public static void main(String[] args) {
-        if (args.length < 1) {
-            System.err.println("Usage: java -jar poc-collector.jar <google-news|wordpress|mastodon|lemmy|dev-to|hacker-news|stack-exchange|github|tabnews> [query]");
-            System.exit(2);
-        }
         var fetcher = new JdkHttpFeedFetcher();
         var parser = new RssFeedParser();
         var service = new CollectorService(new SourceRegistry(),
                 new GoogleNewsCollector(fetcher, parser),
                 new WordPressFeedCollector(fetcher, parser));
+        int code = run(args, service);
+        if (code != 0) System.exit(code);
+    }
+
+    static int run(String[] args, CollectorService service) {
+        if (args.length < 1) {
+            System.err.println("Usage: java -jar poc-collector.jar <google-news|wordpress|mastodon|lemmy|dev-to|hacker-news|stack-exchange|github|tabnews> [query]");
+            return 2;
+        }
         try {
             CollectorSource source = switch (args[0].toLowerCase()) {
                 case "google-news" -> CollectorSource.GOOGLE_NEWS;
@@ -40,9 +45,10 @@ public final class CollectorCli {
             };
             List<FeedItem> items = service.collect(source, input);
             System.out.println(FeedItemJson.encode(items));
+            return 0;
         } catch (RuntimeException e) {
             System.err.println(e.getMessage());
-            System.exit(1);
+            return 1;
         }
     }
 }
