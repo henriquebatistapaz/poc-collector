@@ -7,6 +7,7 @@ import dev.henrique.collector.feed.JdkHttpFeedFetcher;
 import dev.henrique.collector.feed.RssFeedParser;
 import dev.henrique.collector.service.CollectorScheduler;
 import dev.henrique.collector.service.CollectorStateStore;
+import dev.henrique.collector.service.CollectorKafkaOutbox;
 import dev.henrique.collector.service.ScheduledFeed;
 import dev.henrique.collector.service.SecretBox;
 import dev.henrique.collector.source.*;
@@ -270,7 +271,11 @@ public final class CollectorApiServer implements AutoCloseable {
     }
 
     public static void main(String[] args) throws Exception {
-        var environment = System.getenv();
+        var handle = startFromEnvironment(System.getenv());
+        Runtime.getRuntime().addShutdownHook(new Thread(handle::close));
+    }
+
+    static ServiceHandle startFromEnvironment(java.util.Map<String, String> environment) throws IOException {
         var fetcher = new JdkHttpFeedFetcher();
         var parser = new RssFeedParser();
         var registry = new SourceRegistry();
@@ -284,17 +289,40 @@ public final class CollectorApiServer implements AutoCloseable {
         String bind = environment.getOrDefault("COLLECTOR_BIND", "127.0.0.1");
         InetAddress address = InetAddress.getByName(bind);
         Path dataFile = Path.of(environment.getOrDefault("COLLECTOR_DATA_FILE", "collector-data.json"));
-        var store = new CollectorStateStore(dataFile);
+        boolean publishEvents = Boolean.parseBoolean(environment.getOrDefault("COLLECTOR_EVENTS_ENABLED", "false"));
+        var store = new CollectorStateStore(dataFile, publishEvents);
         var scheduler = new CollectorScheduler(collector, store, secretBox, retentionDays);
         var api = new CollectorApiServer(new InetSocketAddress(address, port), collector, store,
                 secretBox, apiKey, retentionDays);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+        CollectorKafkaOutbox outbox = null;
+        try {
+            store.deleteExpired(Instant.now().minusSeconds(retentionDays * 86_400));
+            if (publishEvents) {
+                outbox = new CollectorKafkaOutbox(store,
+                        environment.getOrDefault("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"),
+                        environment.getOrDefault("COLLECTOR_EVENTS_TOPIC", "collector.items"));
+                outbox.start();
+            }
+            scheduler.start();
+            api.start();
+        } catch (RuntimeException failure) {
             scheduler.close();
             api.close();
-        }));
-        store.deleteExpired(Instant.now().minusSeconds(retentionDays * 86_400));
-        scheduler.start();
-        api.start();
+            if (outbox != null) outbox.close();
+            throw failure;
+        }
+        CollectorKafkaOutbox publisher = outbox;
+        return () -> {
+            scheduler.close();
+            api.close();
+            if (publisher != null) publisher.close();
+        };
+    }
+
+    @FunctionalInterface
+    interface ServiceHandle extends AutoCloseable {
+        @Override
+        void close();
     }
 
     private static long parseLong(String value, String name) {
