@@ -59,3 +59,7 @@ Scheduled source inputs are encrypted at rest. Losing or changing `COLLECTOR_SEC
 - **Reddit:** canceled by the owner; collection support is removed while historical items remain readable.
 - **Issuu:** unavailable for public discovery; no scraping or hidden endpoints are used.
 
+
+## Publicação Kafka no serviço autônomo
+
+Ative `COLLECTOR_EVENTS_ENABLED=true` ao executar a API. Configure `KAFKA_BOOTSTRAP_SERVERS` e, se necessário, `COLLECTOR_EVENTS_TOPIC` (padrão `collector.items`). Tanto a coleta manual pela API quanto as coletas agendadas publicam itens novos. A gravação do item e da outbox usa a mesma substituição de arquivo em `COLLECTOR_DATA_FILE`. A outbox preserva o envelope até a confirmação do Kafka e pode reenviar o mesmo UUID após interrupção. Os itens seguem a janela de deduplicação e retenção já usada pelo serviço.
