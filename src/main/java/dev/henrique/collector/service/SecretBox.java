@@ -33,10 +33,21 @@ public final class SecretBox {
     }
 
     public String encrypt(String plaintext) {
+        return encrypt(plaintext, newCipher("AES/GCM/NoPadding"));
+    }
+
+    static Cipher newCipher(String transformation) {
+        try {
+            return Cipher.getInstance(transformation);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Unable to protect scheduled feed configuration.", e);
+        }
+    }
+
+    String encrypt(String plaintext, Cipher cipher) {
         byte[] nonce = new byte[NONCE_BYTES];
         random.nextBytes(nonce);
         try {
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, nonce));
             byte[] encrypted = cipher.doFinal(plaintext.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             return Base64.getEncoder().encodeToString(ByteBuffer.allocate(nonce.length + encrypted.length)

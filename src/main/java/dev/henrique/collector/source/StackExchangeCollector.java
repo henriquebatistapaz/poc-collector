@@ -12,6 +12,7 @@ public final class StackExchangeCollector implements FeedCollector {
 
     public StackExchangeCollector() { this(ENDPOINT); }
     public StackExchangeCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    StackExchangeCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String query = RestJsonSupport.requiredInput(input, 200, "Stack Exchange query");

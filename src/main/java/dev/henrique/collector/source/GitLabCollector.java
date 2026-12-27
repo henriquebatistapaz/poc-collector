@@ -11,6 +11,7 @@ public final class GitLabCollector implements FeedCollector {
 
     public GitLabCollector() { this(ENDPOINT); }
     public GitLabCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    GitLabCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String term = RestJsonSupport.requiredInput(input, 200, "GitLab query");

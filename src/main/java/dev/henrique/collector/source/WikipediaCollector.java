@@ -12,6 +12,7 @@ public final class WikipediaCollector implements FeedCollector {
 
     public WikipediaCollector() { this(ENDPOINT); }
     public WikipediaCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    WikipediaCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String term = RestJsonSupport.requiredInput(input, 200, "Wikipedia query");

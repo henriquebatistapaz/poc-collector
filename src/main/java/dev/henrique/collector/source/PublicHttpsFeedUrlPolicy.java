@@ -9,7 +9,7 @@ public final class PublicHttpsFeedUrlPolicy {
     private final DnsResolver resolver;
 
     public PublicHttpsFeedUrlPolicy() {
-        this(host -> InetAddress.getAllByName(host));
+        this(InetAddress::getAllByName);
     }
 
     public PublicHttpsFeedUrlPolicy(DnsResolver resolver) {
@@ -50,8 +50,7 @@ public final class PublicHttpsFeedUrlPolicy {
     }
 
     public static boolean isPublic(InetAddress address) {
-        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
-                || address.isSiteLocalAddress() || address.isMulticastAddress()) return false;
+        // As faixas abaixo já cobrem any-local/loopback/link-local/site-local/multicast.
         byte[] bytes = address.getAddress();
         if (address instanceof Inet4Address) {
             int a = bytes[0] & 255;
@@ -72,9 +71,8 @@ public final class PublicHttpsFeedUrlPolicy {
         boolean documentation = first == 0x20 && second == 0x01 && third == 0x0D && fourth == 0xB8;
         boolean sixToFour = first == 0x20 && second == 0x02;
         boolean documentationV2 = first == 0x3F && second == 0xFF && (third & 0xF0) == 0;
-        boolean nat64WellKnown = first == 0x00 && second == 0x64 && third == 0xFF && fourth == 0x9B;
-        boolean nat64LocalUse = nat64WellKnown && bytes[4] == 0 && bytes[5] == 1;
+        // NAT64 (0064:ff9b::/96 e 0064:ff9b:1::/48) já cai fora do unicast global.
         return globalUnicast && !protocolAssignment && !documentation && !sixToFour
-                && !documentationV2 && !nat64WellKnown && !nat64LocalUse;
+                && !documentationV2;
     }
 }

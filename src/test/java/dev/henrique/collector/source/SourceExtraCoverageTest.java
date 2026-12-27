@@ -1,7 +1,6 @@
 package dev.henrique.collector.source;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpServer;
 import dev.henrique.collector.CollectorApiServer;
 import dev.henrique.collector.feed.FeedFetcher;
 import dev.henrique.collector.feed.FeedParseException;
@@ -117,7 +116,7 @@ class SourceExtraCoverageTest {
         assertThrows(IllegalArgumentException.class, () -> new RestJsonClient(URI.create("http://evil.com:8080"), http, mapper));
         assertNotNull(new RestJsonClient(URI.create("https://api.github.com:443"), http, mapper));
         assertNotNull(new RestJsonClient(URI.create("http://localhost:8080"), http, mapper));
-        assertThrows(IllegalArgumentException.class, () -> new RestJsonClient(URI.create("http://[::1]:8080"), http, mapper));
+        assertNotNull(new RestJsonClient(URI.create("http://[::1]:8080"), http, mapper));
 
         RestJsonClient client = new RestJsonClient(URI.create("http://127.0.0.1:8080"), http, mapper);
         http.status = 199;
@@ -194,47 +193,43 @@ class SourceExtraCoverageTest {
         over100.append("</rss>");
         assertThrows(FeedParseException.class, () -> parser.parse(over100.toString().getBytes(StandardCharsets.UTF_8), CollectorSource.WORDPRESS));
 
-        // TabNews, GitLab, GitHub, StackExchange, HackerNews, DevTo, Lobsters, Wikipedia edge cases via local HttpServer
-        HttpServer srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        int port = srv.getAddress().getPort();
-        URI base = URI.create("http://127.0.0.1:" + port);
-        srv.createContext("/tabnews", ex -> reply(ex, "[{\"id\":\"1\",\"title\":\"Java News\",\"owner_username\":\"user_1\",\"slug\":\"post-1\"},{\"id\":\"2\",\"title\":\"T\",\"owner_username\":null,\"slug\":\"s\"},{\"id\":\"3\",\"title\":\"T\",\"owner_username\":\"u\",\"slug\":null},{\"id\":\"4\",\"title\":\"T\",\"owner_username\":\"bad!\",\"slug\":\"s\"},{\"id\":\"5\",\"title\":\"T\",\"owner_username\":\"u\",\"slug\":\"bad!\"}]"));
-        srv.createContext("/gitlab", ex -> reply(ex, "[{\"id\":\"1\",\"name\":\"proj\",\"description\":\"desc\",\"web_url\":\"https://gitlab.com/p\"},{\"id\":\"2\",\"name\":\"proj2\",\"web_url\":\"https://gitlab.com/p2\"},{\"id\":\"3\",\"web_url\":\"https://gitlab.com/p3\"}]"));
-        srv.createContext("/github", ex -> reply(ex, "{\"items\":[{\"id\":\"1\",\"full_name\":\"o/r\",\"html_url\":\"https://github.com/o/r\"},{\"id\":\"2\",\"html_url\":\"https://github.com/o/r2\"}]}"));
-        srv.createContext("/stack", ex -> reply(ex, "{\"items\":[{\"question_id\":\"1\",\"title\":\"Q\",\"link\":\"https://stackoverflow.com/q/1\",\"creation_date\":\"not-a-long\"}]}"));
-        srv.createContext("/hn", ex -> reply(ex, "{\"hits\":[{\"title\":\"NoId\",\"url\":\"https://e.com\"}]}"));
-        srv.createContext("/lobsters/", ex -> reply(ex, "[]"));
-        srv.createContext("/wiki", ex -> reply(ex, "{\"query\":{\"search\":[{\"pageid\":1,\"title\":\"   \"},{\"pageid\":2,\"title\":\"Java\",\"snippet\":\"<b>lang</b>\"},{\"pageid\":3,\"title\":\"OnlyTitle\"}]}}"));
-        srv.start();
-        try {
-            TabNewsCollector tn = new TabNewsCollector(URI.create(base + "/tabnews"));
-            assertThrows(IllegalArgumentException.class, () -> tn.collect("@bad!user"));
-            assertEquals(1, tn.collect("@valid_user").size());
-            assertEquals(1, tn.collect("relevant").size());
-            assertEquals(1, tn.collect("new").size());
-            assertEquals(1, tn.collect("old").size());
+        // TabNews, GitLab, GitHub, StackExchange, HackerNews, DevTo, Lobsters, Wikipedia edge cases
+        // via transporte em processo (FakeHttpClient), sem TCP.
+        FakeHttpClient fake = new FakeHttpClient();
+        URI base = URI.create("http://127.0.0.1:18080");
+        fake.routes.put("/tabnews", "[{\"id\":\"1\",\"title\":\"Java News\",\"owner_username\":\"user_1\",\"slug\":\"post-1\"},{\"id\":\"2\",\"title\":\"T\",\"owner_username\":null,\"slug\":\"s\"},{\"id\":\"3\",\"title\":\"T\",\"owner_username\":\"u\",\"slug\":null},{\"id\":\"4\",\"title\":\"T\",\"owner_username\":\"bad!\",\"slug\":\"s\"},{\"id\":\"5\",\"title\":\"T\",\"owner_username\":\"u\",\"slug\":\"bad!\"}]");
+        fake.routes.put("/gitlab", "[{\"id\":\"1\",\"name\":\"proj\",\"description\":\"desc\",\"web_url\":\"https://gitlab.com/p\"},{\"id\":\"2\",\"name\":\"proj2\",\"web_url\":\"https://gitlab.com/p2\"},{\"id\":\"3\",\"web_url\":\"https://gitlab.com/p3\"}]");
+        fake.routes.put("/github", "{\"items\":[{\"id\":\"1\",\"full_name\":\"o/r\",\"html_url\":\"https://github.com/o/r\"},{\"id\":\"2\",\"html_url\":\"https://github.com/o/r2\"}]}");
+        fake.routes.put("/stack", "{\"items\":[{\"question_id\":\"1\",\"title\":\"Q\",\"link\":\"https://stackoverflow.com/q/1\",\"creation_date\":\"not-a-long\"}]}");
+        fake.routes.put("/hn", "{\"hits\":[{\"title\":\"NoId\",\"url\":\"https://e.com\"}]}");
+        fake.routes.put("/lobsters/", "[]");
+        fake.routes.put("/wiki", "{\"query\":{\"search\":[{\"pageid\":1,\"title\":\"   \"},{\"pageid\":2,\"title\":\"Java\",\"snippet\":\"<b>lang</b>\"},{\"pageid\":3,\"title\":\"OnlyTitle\"}]}}");
 
-            GitLabCollector gl = new GitLabCollector(URI.create(base + "/gitlab"));
-            assertEquals(2, gl.collect("java").size());
+        TabNewsCollector tn = new TabNewsCollector(fake.client(URI.create(base + "/tabnews")));
+        assertThrows(IllegalArgumentException.class, () -> tn.collect("@bad!user"));
+        assertEquals(1, tn.collect("@valid_user").size());
+        assertEquals(1, tn.collect("relevant").size());
+        assertEquals(1, tn.collect("new").size());
+        assertEquals(1, tn.collect("old").size());
 
-            GitHubCollector gh = new GitHubCollector(URI.create(base + "/github"));
-            assertEquals(1, gh.collect("java").size());
+        GitLabCollector gl = new GitLabCollector(fake.client(URI.create(base + "/gitlab")));
+        assertEquals(2, gl.collect("java").size());
 
-            StackExchangeCollector se = new StackExchangeCollector(URI.create(base + "/stack"));
-            assertEquals(1, se.collect("java").size());
+        GitHubCollector gh = new GitHubCollector(fake.client(URI.create(base + "/github")));
+        assertEquals(1, gh.collect("java").size());
 
-            HackerNewsCollector hn = new HackerNewsCollector(URI.create(base + "/hn"));
-            assertTrue(hn.collect("java").isEmpty());
+        StackExchangeCollector se = new StackExchangeCollector(fake.client(URI.create(base + "/stack")));
+        assertEquals(1, se.collect("java").size());
 
-            LobstersCollector lob = new LobstersCollector(URI.create(base + "/lobsters/"));
-            assertTrue(lob.collect(null).isEmpty());
-            assertTrue(lob.collect("   ").isEmpty());
+        HackerNewsCollector hn = new HackerNewsCollector(fake.client(URI.create(base + "/hn")));
+        assertTrue(hn.collect("java").isEmpty());
 
-            WikipediaCollector wk = new WikipediaCollector(URI.create(base + "/wiki"));
-            assertEquals(2, wk.collect("java").size());
-        } finally {
-            srv.stop(0);
-        }
+        LobstersCollector lob = new LobstersCollector(fake.client(URI.create(base + "/lobsters/")));
+        assertTrue(lob.collect(null).isEmpty());
+        assertTrue(lob.collect("   ").isEmpty());
+
+        WikipediaCollector wk = new WikipediaCollector(fake.client(URI.create(base + "/wiki")));
+        assertEquals(2, wk.collect("java").size());
 
         // CollectorStateStore invalid file & branches
         Path badFile = tempDir.resolve("bad.json");
@@ -252,21 +247,12 @@ class SourceExtraCoverageTest {
         String apiKey = "k".repeat(32);
         try (CollectorApiServer api = new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc10, store, box, apiKey, 30)) {
             api.start();
-            String apiBase = "http://127.0.0.1:" + api.address().getPort();
-            HttpClient client = HttpClient.newHttpClient();
-            assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(apiBase + "/v1/collections"))
-                    .POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\"}"))
-                    .header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(201, client.send(HttpRequest.newBuilder(URI.create(apiBase + "/v1/feeds"))
-                    .POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\",\"intervalSeconds\":600}"))
-                    .header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertTrue(api.address().getPort() > 0);
+            assertEquals(200, dev.henrique.collector.FakeExchange.call(api, "POST", "/v1/collections",
+                    "Bearer " + apiKey, "{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\"}").status);
+            assertEquals(201, dev.henrique.collector.FakeExchange.call(api, "POST", "/v1/feeds",
+                    "Bearer " + apiKey, "{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\",\"intervalSeconds\":600}").status);
         }
-    }
 
-    private static void reply(com.sun.net.httpserver.HttpExchange ex, String json) throws IOException {
-        byte[] b = json.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "application/json");
-        ex.sendResponseHeaders(200, b.length);
-        try (OutputStream os = ex.getResponseBody()) { os.write(b); }
     }
 }

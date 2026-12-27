@@ -11,6 +11,7 @@ public final class TabNewsCollector implements FeedCollector {
 
     public TabNewsCollector() { this(ENDPOINT); }
     public TabNewsCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    TabNewsCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String value = RestJsonSupport.requiredInput(input, 200, "TabNews input");

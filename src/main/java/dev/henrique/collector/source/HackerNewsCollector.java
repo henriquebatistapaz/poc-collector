@@ -11,6 +11,7 @@ public final class HackerNewsCollector implements FeedCollector {
 
     public HackerNewsCollector() { this(ENDPOINT); }
     public HackerNewsCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    HackerNewsCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String query = RestJsonSupport.requiredInput(input, 200, "Hacker News query");
