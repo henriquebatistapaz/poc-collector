@@ -11,6 +11,7 @@ public final class MastodonCollector implements FeedCollector {
 
     public MastodonCollector() { this(ENDPOINT); }
     public MastodonCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    MastodonCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String tag = RestJsonSupport.requiredInput(input, 101, "Mastodon hashtag");

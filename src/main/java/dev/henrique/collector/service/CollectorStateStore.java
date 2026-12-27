@@ -28,6 +28,18 @@ public final class CollectorStateStore {
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<FeedItem> items = new ArrayList<>();
     private final List<ScheduledFeed> feeds = new ArrayList<>();
+    // Seam de teste para falhas de movimentação atômica/persistência.
+    Mover mover = Files::move;
+
+    @FunctionalInterface
+    interface Mover {
+        Path move(Path source, Path target, StandardCopyOption... options) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface PosixSetter {
+        void set(Path path, Set<PosixFilePermission> permissions) throws IOException;
+    }
 
     public CollectorStateStore(Path file) {
         this(file, false);
@@ -208,9 +220,9 @@ public final class CollectorStateStore {
             restrictPermissions(temporary);
             mapper.writeValue(temporary.toFile(), root);
             try {
-                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                mover.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+                mover.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             throw new IllegalStateException("Unable to save collector data.", e);
@@ -221,9 +233,13 @@ public final class CollectorStateStore {
         }
     }
 
-    private static void restrictPermissions(Path path) throws IOException {
+    static void restrictPermissions(Path path) throws IOException {
+        restrictPermissions(path, Files::setPosixFilePermissions);
+    }
+
+    static void restrictPermissions(Path path, PosixSetter setter) throws IOException {
         try {
-            Files.setPosixFilePermissions(path, EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+            setter.set(path, EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
         } catch (UnsupportedOperationException ignored) {
             path.toFile().setReadable(false, false);
             path.toFile().setWritable(false, false);

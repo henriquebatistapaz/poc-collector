@@ -11,6 +11,7 @@ public final class DevToCollector implements FeedCollector {
 
     public DevToCollector() { this(ENDPOINT); }
     public DevToCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    DevToCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String value = RestJsonSupport.requiredInput(input, 101, "DEV.to tag or username");

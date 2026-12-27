@@ -7,16 +7,22 @@ import dev.henrique.collector.source.*;
 import java.util.List;
 
 public final class CollectorCli {
+    // Seam de teste: permite capturar o código de saída sem encerrar a JVM.
+    static java.util.function.IntConsumer exitHandler = System::exit;
+
     private CollectorCli() { }
 
     public static void main(String[] args) {
+        exitHandler.accept(runMain(args));
+    }
+
+    static int runMain(String[] args) {
         var fetcher = new JdkHttpFeedFetcher();
         var parser = new RssFeedParser();
         var service = new CollectorService(new SourceRegistry(),
                 new GoogleNewsCollector(fetcher, parser),
                 new WordPressFeedCollector(fetcher, parser));
-        int code = run(args, service);
-        if (code != 0) System.exit(code);
+        return run(args, service);
     }
 
     static int run(String[] args, CollectorService service) {

@@ -26,13 +26,27 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
     private static final int MAX_HEADER_BYTES = 16_384;
     private static final int MAX_LINE_BYTES = 8_192;
     private final DnsResolver resolver;
+    private final java.util.function.Supplier<java.net.Socket> socketSupplier;
+    private final java.util.function.Supplier<SSLSocketFactory> sslFactorySupplier;
 
     public JdkHttpFeedFetcher() {
-        this(host -> InetAddress.getAllByName(host));
+        this(InetAddress::getAllByName);
     }
 
     public JdkHttpFeedFetcher(DnsResolver resolver) {
+        this(resolver, java.net.Socket::new, JdkHttpFeedFetcher::defaultSslFactory);
+    }
+
+    // Seam de teste: socket/TLS em processo, sem TCP real.
+    JdkHttpFeedFetcher(DnsResolver resolver, java.util.function.Supplier<java.net.Socket> socketSupplier,
+                       java.util.function.Supplier<SSLSocketFactory> sslFactorySupplier) {
         this.resolver = resolver;
+        this.socketSupplier = socketSupplier;
+        this.sslFactorySupplier = sslFactorySupplier;
+    }
+
+    static SSLSocketFactory defaultSslFactory() {
+        return (SSLSocketFactory) SSLSocketFactory.getDefault();
     }
 
     @Override
@@ -56,15 +70,16 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
                 lastError = new FeedFetchException("Feed request failed.", e);
             }
         }
-        throw lastError == null ? new FeedFetchException("Feed request failed.") : lastError;
+        // resolvePublicAddresses garante ao menos um endereço: lastError foi definido.
+        throw lastError;
     }
 
     private byte[] fetch(URI uri, InetAddress address) throws IOException {
         int port = uri.getPort() == -1 ? 443 : uri.getPort();
-        var socket = new java.net.Socket();
+        var socket = socketSupplier.get();
         socket.connect(new InetSocketAddress(address, port), 5_000);
         socket.setSoTimeout(10_000);
-        SSLSocketFactory socketFactory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+        SSLSocketFactory socketFactory = sslFactorySupplier.get();
         SSLSocket connectedSocket;
         try {
             connectedSocket = (SSLSocket) socketFactory.createSocket(socket, uri.getHost(), port, true);
@@ -91,7 +106,7 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
 
     static String buildRequest(URI uri, int port) {
         String path = uri.getRawPath();
-        if (path == null || path.isEmpty()) path = "/";
+        if (path.isEmpty()) path = "/";
         if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
         String hostHeader = uri.getHost() + (port == 443 ? "" : ":" + port);
         return "GET " + path + " HTTP/1.1\r\n"

@@ -10,6 +10,7 @@ public final class LobstersCollector implements FeedCollector {
 
     public LobstersCollector() { this(ENDPOINT); }
     public LobstersCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    LobstersCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String value = input == null || input.isBlank() ? "hottest"

@@ -11,6 +11,7 @@ public final class GitHubCollector implements FeedCollector {
 
     public GitHubCollector() { this(ENDPOINT); }
     public GitHubCollector(URI endpoint) { this.client = new RestJsonClient(endpoint); }
+    GitHubCollector(RestJsonClient client) { this.client = client; }
 
     @Override public List<FeedItem> collect(String input) {
         String query = RestJsonSupport.requiredInput(input, 200, "GitHub query");
