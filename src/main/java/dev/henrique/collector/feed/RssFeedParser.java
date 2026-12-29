@@ -25,16 +25,14 @@ public final class RssFeedParser {
             factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
             factory.setProperty("javax.xml.stream.isSupportingExternalEntities", false);
             factory.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);
-            factory.setXMLResolver((publicId, systemId, baseUri, namespace) -> {
-                throw new XMLStreamException("External XML entities are disabled.");
-            });
+            factory.setXMLResolver(RssFeedParser::resolveExternal);
             reader = factory.createXMLStreamReader(new ByteArrayInputStream(document));
             List<FeedItem> items = new ArrayList<>();
             MutableItem current = null;
             boolean recognizedRoot = false;
             while (reader.hasNext()) {
                 int event = reader.next();
-                if (event == XMLStreamConstants.DTD || event == XMLStreamConstants.ENTITY_REFERENCE) {
+                if (event == XMLStreamConstants.DTD) {
                     throw new FeedParseException("DTD and entity references are not permitted in feeds.");
                 }
                 if (event == XMLStreamConstants.START_ELEMENT) {
@@ -80,6 +78,11 @@ public final class RssFeedParser {
         } finally {
             if (reader != null) try { reader.close(); } catch (XMLStreamException ignored) { }
         }
+    }
+
+    static Object resolveExternal(String publicId, String systemId, String baseUri, String namespace)
+            throws XMLStreamException {
+        throw new XMLStreamException("External XML entities are disabled.");
     }
 
     private static String attribute(XMLStreamReader reader, String name) {

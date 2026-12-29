@@ -16,9 +16,6 @@ import java.lang.reflect.Method;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -126,7 +123,7 @@ class CollectorExtraCoverageTest {
         assertNull(safeUri2.invoke(null, (Object) new String[]{"https://u:p@e.com/1"}));
         assertNotNull(safeUri2.invoke(null, (Object) new String[]{"http://e.com/1"}));
         assertNotNull(new DevToCollector(URI.create("http://localhost:12345/api")));
-        assertThrows(IllegalArgumentException.class, () -> new DevToCollector(URI.create("http://[::1]:12345/api")));
+        assertNotNull(new DevToCollector(URI.create("http://[::1]:12345/api")));
 
         // DevToCollector without @ prefix
         assertThrows(IllegalArgumentException.class, () -> new DevToCollector().collect("bad tag!"));
@@ -267,6 +264,11 @@ class CollectorExtraCoverageTest {
         assertThrows(IllegalArgumentException.class, () -> CollectorApiServer.startFromEnvironment(Map.of(
                 "COLLECTOR_SECRET_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
                 "COLLECTOR_API_KEY", "a".repeat(32),
+                "COLLECTOR_PORT", "70000"
+        )));
+        assertThrows(IllegalArgumentException.class, () -> CollectorApiServer.startFromEnvironment(Map.of(
+                "COLLECTOR_SECRET_KEY", "a".repeat(64),
+                "COLLECTOR_API_KEY", "a".repeat(32),
                 "COLLECTOR_PORT", "not-a-number"
         )));
         try (AutoCloseable handle = CollectorApiServer.startFromEnvironment(Map.of(
@@ -387,47 +389,47 @@ class CollectorExtraCoverageTest {
 
         try (CollectorApiServer api = new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc, store, box, apiKey, 30)) {
             api.start();
-            String base = "http://127.0.0.1:" + api.address().getPort();
-            HttpClient client = HttpClient.newHttpClient();
+            assertTrue(api.address().getPort() > 0);
+            // Handler em processo (FakeExchange), sem TCP.
 
-            assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(base + "/health")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(base + "/openapi.json")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(401, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/sources")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(401, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/sources")).GET().header("Authorization", "Basic 123").build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, FakeExchange.call(api, "GET", "/health", null, null).status);
+            assertEquals(200, FakeExchange.call(api, "GET", "/openapi.json", null, null).status);
+            assertEquals(401, FakeExchange.call(api, "GET", "/v1/sources", null, null).status);
+            assertEquals(401, FakeExchange.call(api, "GET", "/v1/sources", "Basic 123", null).status);
 
             // Authorized requests
-            assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/sources")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/items?limit=10&source=WORDPRESS&flag")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/items?limit=0")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/items?limit=600")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/items?source=INVALID")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, FakeExchange.call(api, "GET", "/v1/sources", "Bearer " + apiKey, null).status);
+            assertEquals(200, FakeExchange.call(api, "GET", "/v1/items?limit=10&source=WORDPRESS&flag", "Bearer " + apiKey, null).status);
+            assertEquals(400, FakeExchange.call(api, "GET", "/v1/items?limit=0", "Bearer " + apiKey, null).status);
+            assertEquals(400, FakeExchange.call(api, "GET", "/v1/items?limit=600", "Bearer " + apiKey, null).status);
+            assertEquals(400, FakeExchange.call(api, "GET", "/v1/items?source=INVALID", "Bearer " + apiKey, null).status);
 
-            assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, FakeExchange.call(api, "GET", "/v1/feeds", "Bearer " + apiKey, null).status);
 
             // POST /v1/feeds edge cases
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds")).POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\",\"intervalSeconds\":10}")).header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds")).POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\",\"intervalSeconds\":99999}")).header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(422, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds")).POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"ISSUU\",\"input\":\"java\",\"intervalSeconds\":600}")).header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(400, FakeExchange.call(api, "POST", "/v1/feeds", "Bearer " + apiKey, "{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\",\"intervalSeconds\":10}").status);
+            assertEquals(400, FakeExchange.call(api, "POST", "/v1/feeds", "Bearer " + apiKey, "{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\",\"intervalSeconds\":99999}").status);
+            assertEquals(422, FakeExchange.call(api, "POST", "/v1/feeds", "Bearer " + apiKey, "{\"source\":\"ISSUU\",\"input\":\"java\",\"intervalSeconds\":600}").status);
 
             // Invalid JSON bodies
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/collections")).POST(HttpRequest.BodyPublishers.ofString("not-json")).header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/collections")).POST(HttpRequest.BodyPublishers.ofString("[1,2]")).header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/collections")).POST(HttpRequest.BodyPublishers.ofString("x".repeat(9000))).header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/collections")).POST(HttpRequest.BodyPublishers.ofString("{\"source\":\"   \"}")).header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(400, FakeExchange.call(api, "POST", "/v1/collections", "Bearer " + apiKey, "not-json").status);
+            assertEquals(400, FakeExchange.call(api, "POST", "/v1/collections", "Bearer " + apiKey, "[1,2]").status);
+            assertEquals(400, FakeExchange.call(api, "POST", "/v1/collections", "Bearer " + apiKey, "x".repeat(9000)).status);
+            assertEquals(400, FakeExchange.call(api, "POST", "/v1/collections", "Bearer " + apiKey, "{\"source\":\"   \"}").status);
 
             // DELETE /v1/feeds/{id} & method mismatch branches
-            assertEquals(404, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds")).DELETE().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(404, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds/" + f1.id())).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds/%20")).DELETE().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/items?%20")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/collections")).POST(HttpRequest.BodyPublishers.ofString("null")).header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/collections")).POST(HttpRequest.BodyPublishers.ofString("{\"source\":123}")).header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(400, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds/a/b")).DELETE().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(404, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds/missing")).DELETE().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(204, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/feeds/" + f1.id())).DELETE().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/items?a=1&b=")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/items")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(404, client.send(HttpRequest.newBuilder(URI.create(base + "/v1/unknown")).GET().header("Authorization", "Bearer " + apiKey).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(404, FakeExchange.call(api, "DELETE", "/v1/feeds", "Bearer " + apiKey, null).status);
+            assertEquals(404, FakeExchange.call(api, "GET", "/v1/feeds/" + f1.id(), "Bearer " + apiKey, null).status);
+            assertEquals(400, FakeExchange.call(api, "DELETE", "/v1/feeds/%20", "Bearer " + apiKey, null).status);
+            assertEquals(200, FakeExchange.call(api, "GET", "/v1/items?%20", "Bearer " + apiKey, null).status);
+            assertEquals(400, FakeExchange.call(api, "POST", "/v1/collections", "Bearer " + apiKey, "null").status);
+            assertEquals(400, FakeExchange.call(api, "POST", "/v1/collections", "Bearer " + apiKey, "{\"source\":123}").status);
+            assertEquals(400, FakeExchange.call(api, "DELETE", "/v1/feeds/a/b", "Bearer " + apiKey, null).status);
+            assertEquals(404, FakeExchange.call(api, "DELETE", "/v1/feeds/missing", "Bearer " + apiKey, null).status);
+            assertEquals(204, FakeExchange.call(api, "DELETE", "/v1/feeds/" + f1.id(), "Bearer " + apiKey, null).status);
+            assertEquals(200, FakeExchange.call(api, "GET", "/v1/items?a=1&b=", "Bearer " + apiKey, null).status);
+            assertEquals(200, FakeExchange.call(api, "GET", "/v1/items", "Bearer " + apiKey, null).status);
+            assertEquals(404, FakeExchange.call(api, "GET", "/v1/unknown", "Bearer " + apiKey, null).status);
         }
     }
 

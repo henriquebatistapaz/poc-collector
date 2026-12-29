@@ -84,7 +84,7 @@ public final class CollectorApiServer implements AutoCloseable {
         executor.shutdownNow();
     }
 
-    private void handle(HttpExchange exchange) throws IOException {
+    void handle(HttpExchange exchange) throws IOException {
         try {
             String method = exchange.getRequestMethod();
             String path = exchange.getRequestURI().getPath();
@@ -193,7 +193,7 @@ public final class CollectorApiServer implements AutoCloseable {
         } catch (IOException e) {
             throw new IllegalArgumentException("Request body is not valid JSON.");
         }
-        if (body == null || !body.isObject()) throw new IllegalArgumentException("JSON object required.");
+        if (!body.isObject()) throw new IllegalArgumentException("JSON object required.");
         return body;
     }
 
@@ -262,6 +262,7 @@ public final class CollectorApiServer implements AutoCloseable {
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         if (status == 204) {
             exchange.sendResponseHeaders(status, -1);
         } else {
@@ -285,7 +286,11 @@ public final class CollectorApiServer implements AutoCloseable {
         SecretBox secretBox = SecretBox.fromEnvironment(environment.get("COLLECTOR_SECRET_KEY"));
         String apiKey = environment.get("COLLECTOR_API_KEY");
         long retentionDays = parseLong(environment.getOrDefault("COLLECTOR_RETENTION_DAYS", "30"), "COLLECTOR_RETENTION_DAYS");
-        int port = (int) parseLong(environment.getOrDefault("COLLECTOR_PORT", "8090"), "COLLECTOR_PORT");
+        long portValue = parseLong(environment.getOrDefault("COLLECTOR_PORT", "8090"), "COLLECTOR_PORT");
+        if (portValue < 0 || portValue > 65_535) {
+            throw new IllegalArgumentException("COLLECTOR_PORT must be between 0 and 65535.");
+        }
+        int port = (int) portValue;
         String bind = environment.getOrDefault("COLLECTOR_BIND", "127.0.0.1");
         InetAddress address = InetAddress.getByName(bind);
         Path dataFile = Path.of(environment.getOrDefault("COLLECTOR_DATA_FILE", "collector-data.json"));
@@ -308,15 +313,19 @@ public final class CollectorApiServer implements AutoCloseable {
         } catch (RuntimeException failure) {
             scheduler.close();
             api.close();
-            if (outbox != null) outbox.close();
+            closeOutbox(outbox);
             throw failure;
         }
         CollectorKafkaOutbox publisher = outbox;
         return () -> {
             scheduler.close();
             api.close();
-            if (publisher != null) publisher.close();
+            closeOutbox(publisher);
         };
+    }
+
+    static void closeOutbox(CollectorKafkaOutbox outbox) {
+        if (outbox != null) outbox.close();
     }
 
     @FunctionalInterface
