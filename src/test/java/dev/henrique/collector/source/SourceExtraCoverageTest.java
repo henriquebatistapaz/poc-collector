@@ -46,7 +46,7 @@ class SourceExtraCoverageTest {
     static class StubHttpClient extends HttpClient {
         int status = 200;
         byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
-        Map<String, List<String>> hdrs = Map.of();
+        Map<String, List<String>> hdrs = Map.of("Content-Type", List.of("application/json"));
         IOException ioErr;
         InterruptedException intErr;
 
@@ -131,6 +131,28 @@ class SourceExtraCoverageTest {
 
         http.body = "".getBytes(StandardCharsets.UTF_8);
         assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://127.0.0.1:8080"), Map.of()));
+
+        // Same-origin: host, scheme, porta, credenciais e fragmento fora da origem são recusados.
+        http.status = 200;
+        http.body = "{}".getBytes(StandardCharsets.UTF_8);
+        assertThrows(SourceAccessException.class, () -> client.get(null, Map.of()));
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("/sem-host"), Map.of()));
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://u:p@127.0.0.1:8080"), Map.of()));
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://127.0.0.1:8080/#frag"), Map.of()));
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("https://127.0.0.1:8080"), Map.of()));
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://127.0.0.2:8080"), Map.of()));
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://127.0.0.1:9090"), Map.of()));
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://127.0.0.1"), Map.of()));
+
+        // 429 sem retry imediato e content-type não-JSON recusado.
+        http.status = 429;
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://127.0.0.1:8080"), Map.of()));
+        http.status = 200;
+        http.hdrs = Map.of("Content-Type", List.of("text/html"));
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://127.0.0.1:8080"), Map.of()));
+        http.hdrs = Map.of();
+        assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://127.0.0.1:8080"), Map.of()));
+        http.hdrs = Map.of("Content-Type", List.of("application/json; charset=utf-8"));
 
         http.intErr = new InterruptedException("int");
         assertThrows(SourceAccessException.class, () -> client.get(URI.create("http://127.0.0.1:8080"), Map.of()));

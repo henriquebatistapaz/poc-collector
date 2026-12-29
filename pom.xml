@@ -9,7 +9,7 @@
     <maven.compiler.release>27</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.12.2</junit.version>
-    <jackson.version>2.21.8</jackson.version>
+    <jackson.version>2.21.10</jackson.version>
     <lombok.version>1.18.48</lombok.version>
 
     <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
@@ -17,7 +17,7 @@
     <maven-jar-plugin.version>3.4.2</maven-jar-plugin.version>
   </properties>
   <dependencies>
-    <dependency><groupId>org.apache.kafka</groupId><artifactId>kafka-clients</artifactId><version>4.1.1</version></dependency>
+    <dependency><groupId>org.apache.kafka</groupId><artifactId>kafka-clients</artifactId><version>4.4.0</version></dependency>
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId><version>${jackson.version}</version>
     </dependency>

@@ -2,6 +2,7 @@ package dev.henrique.collector.feed;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -225,6 +226,16 @@ class JdkHttpFeedFetcherCoberturaTest {
         chunks.append("1\r\na\r\n".repeat(10_001)).append("0\r\n\r\n");
         assertThrows(FeedFetchException.class, () -> JdkHttpFeedFetcher.readResponseBody(
                 new ByteArrayInputStream(chunks.toString().getBytes(StandardCharsets.ISO_8859_1))));
+
+        // Content-Type de feed aceito; HTML recusado.
+        assertEquals(2, JdkHttpFeedFetcher.readResponseBody(new ByteArrayInputStream(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml; charset=utf-8\r\nContent-Length: 2\r\n\r\nok"
+                        .getBytes(StandardCharsets.ISO_8859_1))).length);
+        assertThrows(FeedFetchException.class, () -> JdkHttpFeedFetcher.readResponseBody(
+                new ByteArrayInputStream("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\n\r\nok"
+                        .getBytes(StandardCharsets.ISO_8859_1))));
+        assertTrue(JdkHttpFeedFetcher.isFeedContentType("text/xml"));
+        assertFalse(JdkHttpFeedFetcher.isFeedContentType("application/json"));
 
         // Trailers acima do limite.
         StringBuilder trailers = new StringBuilder(
