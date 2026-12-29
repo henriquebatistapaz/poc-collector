@@ -122,6 +122,10 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new FeedFetchException("Feed endpoint returned HTTP " + response.statusCode() + ".");
         }
+        String contentType = response.first("content-type");
+        if (contentType != null && !isFeedContentType(contentType)) {
+            throw new FeedFetchException("Feed response used an unsupported content type.");
+        }
         String contentEncoding = response.first("content-encoding");
         if (contentEncoding != null && !contentEncoding.equalsIgnoreCase("identity")) {
             throw new FeedFetchException("Feed response used an unsupported content encoding.");
@@ -136,6 +140,16 @@ public final class JdkHttpFeedFetcher implements FeedFetcher {
         String contentLength = response.first("content-length");
         if (contentLength != null) return readLengthBody(input, contentLength);
         return readUntilEof(input);
+    }
+
+    // Feeds reais às vezes vêm sem Content-Type ou como octet-stream/texto;
+    // HTML/JSON/imagem indicam página de erro ou destino errado e são recusados.
+    static boolean isFeedContentType(String contentType) {
+        String type = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        return type.equals("application/rss+xml") || type.equals("application/atom+xml")
+                || type.equals("application/xml") || type.equals("text/xml")
+                || type.equals("application/xhtml+xml") || type.equals("text/plain")
+                || type.equals("application/octet-stream");
     }
 
     private static HttpHeaders readHeaders(InputStream input) throws IOException {

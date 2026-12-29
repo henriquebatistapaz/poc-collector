@@ -264,6 +264,11 @@ class CollectorExtraCoverageTest {
         assertThrows(IllegalArgumentException.class, () -> CollectorApiServer.startFromEnvironment(Map.of(
                 "COLLECTOR_SECRET_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
                 "COLLECTOR_API_KEY", "a".repeat(32),
+                "COLLECTOR_PORT", "70000"
+        )));
+        assertThrows(IllegalArgumentException.class, () -> CollectorApiServer.startFromEnvironment(Map.of(
+                "COLLECTOR_SECRET_KEY", "a".repeat(64),
+                "COLLECTOR_API_KEY", "a".repeat(32),
                 "COLLECTOR_PORT", "not-a-number"
         )));
         try (AutoCloseable handle = CollectorApiServer.startFromEnvironment(Map.of(

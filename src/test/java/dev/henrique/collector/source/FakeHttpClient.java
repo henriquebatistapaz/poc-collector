@@ -37,6 +37,7 @@ final class FakeHttpClient extends HttpClient {
     String response = "[]";
     int responseCode = 200;
     String contentEncoding;
+    String contentType = "application/json";
     boolean delayResponse;
     final AtomicInteger requests = new AtomicInteger();
     final Map<String, String> routes = new LinkedHashMap<>();
@@ -66,7 +67,7 @@ final class FakeHttpClient extends HttpClient {
         }
         byte[] body = text.getBytes(StandardCharsets.UTF_8);
         Map<String, List<String>> headers = new LinkedHashMap<>();
-        headers.put("Content-Type", List.of("application/json"));
+        if (contentType != null) headers.put("Content-Type", List.of(contentType));
         if ("gzip".equals(contentEncoding)) {
             body = gzip(body);
             headers.put("Content-Encoding", List.of("gzip"));

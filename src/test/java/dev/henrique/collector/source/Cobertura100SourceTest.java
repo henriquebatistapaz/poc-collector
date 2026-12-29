@@ -80,6 +80,20 @@ class Cobertura100SourceTest {
         assertTrue(http.client(endpoint).get(endpoint,
                 Map.of("Accept", "application/json", "X-Extra", "1")).path("ok").asBoolean());
 
+        // Origem oficial HTTPS sem porta explícita (porta efetiva 443 dos dois lados).
+        http.response = "[]";
+        var official = new RestJsonClient(URI.create("https://api.github.com"), http, new ObjectMapper());
+        assertEquals(0, official.get(URI.create("https://api.github.com/search"), Map.of()).size());
+        assertThrows(SourceAccessException.class,
+                () -> official.get(URI.create("https://api.github.com:8443/search"), Map.of()));
+
+        // Teto de itens por resposta REST.
+        var many = new ObjectMapper().readTree("[" + "{},".repeat(1004) + "{}]");
+        var capped = RestJsonSupport.items(many, null, CollectorSource.GITHUB,
+                node -> RestJsonSupport.item(CollectorSource.GITHUB, "1", "t",
+                        URI.create("https://e.com"), null));
+        assertEquals(1_000, capped.size());
+
         // Hosts oficiais e loopback IPv6.
         assertNotNull(new RestJsonClient(URI.create("https://api.github.com"), http, new ObjectMapper()));
         assertNotNull(new RestJsonClient(URI.create("http://[::1]:8080"), http, new ObjectMapper()));
