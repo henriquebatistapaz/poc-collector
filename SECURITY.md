@@ -15,7 +15,10 @@ Revisão 2026-12-29 (ordem "100% de segurança em todas poc", frente das bibliot
   conferida contra a origem do endpoint, redirects nunca seguidos, timeout,
   teto de 2 MB antes e depois do gzip, Content-Type JSON exigido, 429 sem
   retry imediato (backoff é do agendador/chamador), teto de 1.000 itens.
-- API: Bearer conferido em tempo constante, chave mínima de 32 bytes, corpo
+- API: o servidor guarda só a impressão digital SHA-256 da chave, com validade e
+  escopo (`total`/`leitura`), conferida em tempo constante; sem credencial válida
+  ele não sobe. 120 pedidos por minuto por IP (429), documentação (Swagger e
+  OpenAPI) atrás da mesma chave, log de uso sem corpo, filtros nem chave. Corpo
   até 8 KB, erros genéricos sem stack/dado sensível, `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, bind padrão em 127.0.0.1, porta validada.
 - Entrada de feed agendado guardada cifrada (AES-256-GCM, nonce aleatório) em
@@ -26,5 +29,5 @@ Revisão 2026-12-29 (ordem "100% de segurança em todas poc", frente das bibliot
 ## Resíduos declarados
 - HTTP loopback no cliente REST existe só como seam de teste (classe
   package-private; endpoints de produção são os oficiais HTTPS).
-- Sem rate-limit próprio na API: ela é autenticada e local por padrão; quem
-  expuser precisa colocar limite na frente.
+- O limite de pedidos é por IP e em memória; atrás de um proxy, todos chegam com
+  o IP dele e dividem a mesma cota.

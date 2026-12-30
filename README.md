@@ -31,17 +31,21 @@ The CLI prints normalized JSON. RSS requests have bounded timeouts and redirects
 
 The standalone API stores normalized items and encrypted scheduled inputs in a local JSON data file. It runs as a single instance; set `COLLECTOR_DATA_FILE` to a persistent mounted volume when running in a container. Item retention defaults to 30 days and can be changed with `COLLECTOR_RETENTION_DAYS` (1–3650). Scheduled intervals are limited to 5 minutes–24 hours.
 
-Set separate random values for the bearer API key and AES-GCM encryption key. The API key must be at least 32 bytes; the encryption key must be 32 bytes encoded as 64 hexadecimal characters.
+The server never receives the API key, only its SHA-256 fingerprint with an expiry date and a scope (`total` or `leitura`, read-only). The script below creates the key, stores it in the macOS Keychain and prints the `export INTERNAL_API_CREDENTIAL=...` line. The AES-GCM encryption key is separate: 32 bytes encoded as 64 hexadecimal characters.
 
 ```bash
-export COLLECTOR_API_KEY="$(openssl rand -hex 32)"
+zsh scripts/criar-chave-api.sh total 90   # then paste the export line it prints
 export COLLECTOR_SECRET_KEY="$(openssl rand -hex 32)"
 export COLLECTOR_DATA_FILE="$PWD/collector-data.json"
 export COLLECTOR_RETENTION_DAYS=30
 ./scripts/run-api.sh
 ```
 
-The API binds to `127.0.0.1:8090` by default. Keep that default for local use. For remote deployment, use a TLS-terminating reverse proxy. `GET /health` and `GET /openapi.json` are public; `/v1/*` requires `Authorization: Bearer $COLLECTOR_API_KEY`.
+The API binds to `127.0.0.1:8090` by default. Keep that default for local use. For remote deployment, use a TLS-terminating reverse proxy. Only `GET /health` is public; everything else, including the docs, requires the key in `Authorization: Bearer` or `X-API-Key`.
+
+- **Postman:** import both files from [`postman/`](postman/), select the `poc-collector (local)` environment and paste the key into the secret `apiKey` variable (`security find-generic-password -s poc-collector-api -w | pbcopy`).
+- **Swagger:** open <http://127.0.0.1:8090/docs/>; the browser asks for a login: any user, password = key. Use **Authorize** to try write routes. The OpenAPI file is at `/openapi.json`.
+- **Limits:** 120 requests per minute per address (429); read-only keys cannot write (403). The log keeps method, path, status and IP, never body, query or key.
 
 - `GET /v1/sources` — capability status for each enabled or unavailable source.
 - `POST /v1/collections` — collect once with `{"source":"GITHUB","input":"spring boot"}`.

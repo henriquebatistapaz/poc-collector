@@ -263,17 +263,17 @@ class CollectorExtraCoverageTest {
         // startFromEnvironment & parseLong & JdkHttpFeedFetcher local TLS socket tests
         assertThrows(IllegalArgumentException.class, () -> CollectorApiServer.startFromEnvironment(Map.of(
                 "COLLECTOR_SECRET_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                "COLLECTOR_API_KEY", "a".repeat(32),
+                "INTERNAL_API_CREDENTIAL", ApiGuardTest.credential("a".repeat(32), "2999-12-31", "total"),
                 "COLLECTOR_PORT", "70000"
         )));
         assertThrows(IllegalArgumentException.class, () -> CollectorApiServer.startFromEnvironment(Map.of(
                 "COLLECTOR_SECRET_KEY", "a".repeat(64),
-                "COLLECTOR_API_KEY", "a".repeat(32),
+                "INTERNAL_API_CREDENTIAL", ApiGuardTest.credential("a".repeat(32), "2999-12-31", "total"),
                 "COLLECTOR_PORT", "not-a-number"
         )));
         try (AutoCloseable handle = CollectorApiServer.startFromEnvironment(Map.of(
                 "COLLECTOR_SECRET_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                "COLLECTOR_API_KEY", "a".repeat(32),
+                "INTERNAL_API_CREDENTIAL", ApiGuardTest.credential("a".repeat(32), "2999-12-31", "total"),
                 "COLLECTOR_PORT", "0",
                 "COLLECTOR_DATA_FILE", tempDir.resolve("env-data.json").toString()
         ))) {
@@ -382,18 +382,19 @@ class CollectorExtraCoverageTest {
 
         // CollectorApiServer validation & endpoints
         String apiKey = "a".repeat(32);
+        String credential = ApiGuardTest.credential(apiKey, "2999-12-31", "total");
         assertThrows(IllegalArgumentException.class, () -> new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc, store, box, null, 30));
         assertThrows(IllegalArgumentException.class, () -> new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc, store, box, "short", 30));
-        assertThrows(IllegalArgumentException.class, () -> new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc, store, box, apiKey, 0));
-        assertThrows(IllegalArgumentException.class, () -> new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc, store, box, apiKey, 4000));
+        assertThrows(IllegalArgumentException.class, () -> new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc, store, box, credential, 0));
+        assertThrows(IllegalArgumentException.class, () -> new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc, store, box, credential, 4000));
 
-        try (CollectorApiServer api = new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc, store, box, apiKey, 30)) {
+        try (CollectorApiServer api = new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc, store, box, credential, 30)) {
             api.start();
             assertTrue(api.address().getPort() > 0);
             // Handler em processo (FakeExchange), sem TCP.
 
             assertEquals(200, FakeExchange.call(api, "GET", "/health", null, null).status);
-            assertEquals(200, FakeExchange.call(api, "GET", "/openapi.json", null, null).status);
+            assertEquals(200, FakeExchange.call(api, "GET", "/openapi.json", "Bearer " + apiKey, null).status);
             assertEquals(401, FakeExchange.call(api, "GET", "/v1/sources", null, null).status);
             assertEquals(401, FakeExchange.call(api, "GET", "/v1/sources", "Basic 123", null).status);
 
