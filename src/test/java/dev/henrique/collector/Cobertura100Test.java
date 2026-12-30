@@ -20,6 +20,7 @@ class Cobertura100Test {
     private static final String SECRET =
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private static final String API_KEY = "a".repeat(32);
+    private static final String CREDENTIAL = ApiGuardTest.credential(API_KEY, "2999-12-31", "total");
 
     @TempDir Path directory;
 
@@ -53,7 +54,7 @@ class Cobertura100Test {
     void startFromEnvironmentWithEventsAndFailureCleanup() throws Exception {
         Map<String, String> base = Map.of(
                 "COLLECTOR_SECRET_KEY", SECRET,
-                "COLLECTOR_API_KEY", API_KEY,
+                "INTERNAL_API_CREDENTIAL", CREDENTIAL,
                 "COLLECTOR_PORT", "0",
                 "COLLECTOR_DATA_FILE", directory.resolve("events.json").toString(),
                 "COLLECTOR_EVENTS_ENABLED", "true",
@@ -84,7 +85,7 @@ class Cobertura100Test {
         var collector = new CollectorService(new SourceRegistry(), null, null);
         var box = SecretBox.fromEnvironment(SECRET);
         try (var api = new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0),
-                collector, store, box, API_KEY, 30)) {
+                collector, store, box, CREDENTIAL, 30)) {
             api.start();
             String auth = "Bearer " + API_KEY;
             assertEquals(404, FakeExchange.call(api, "POST", "/v1/unknown", auth, "{}").status);
@@ -106,7 +107,7 @@ class Cobertura100Test {
                             dev.henrique.collector.source.CapabilityStatus.UNVERIFIED, "sem prova"));
             var unverifiedCollector = new CollectorService(registry, null, null);
             try (var api2 = new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0),
-                    unverifiedCollector, store, box, API_KEY, 30)) {
+                    unverifiedCollector, store, box, CREDENTIAL, 30)) {
                 api2.start();
                 assertEquals(422, FakeExchange.call(api2, "POST", "/v1/feeds", auth,
                         "{\"source\":\"GITHUB\",\"input\":\"java\",\"intervalSeconds\":600}").status);
@@ -123,7 +124,7 @@ class Cobertura100Test {
         var collector = new CollectorService(new SourceRegistry(), null, null);
         var box = SecretBox.fromEnvironment(SECRET);
         try (var api = new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0),
-                collector, store, box, API_KEY, 30)) {
+                collector, store, box, CREDENTIAL, 30)) {
             api.start();
             FakeExchange created = FakeExchange.call(api, "POST", "/v1/feeds", "Bearer " + API_KEY,
                     "{\"source\":\"GOOGLE_NEWS\",\"input\":\"java\",\"intervalSeconds\":600}");

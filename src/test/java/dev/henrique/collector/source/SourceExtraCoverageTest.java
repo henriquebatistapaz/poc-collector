@@ -1,6 +1,7 @@
 package dev.henrique.collector.source;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.henrique.collector.ApiGuardTest;
 import dev.henrique.collector.CollectorApiServer;
 import dev.henrique.collector.feed.FeedFetcher;
 import dev.henrique.collector.feed.FeedParseException;
@@ -267,7 +268,8 @@ class SourceExtraCoverageTest {
         // CollectorApiServer POST /v1/collections and POST /v1/feeds success
         SecretBox box = SecretBox.fromEnvironment("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
         String apiKey = "k".repeat(32);
-        try (CollectorApiServer api = new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc10, store, box, apiKey, 30)) {
+        try (CollectorApiServer api = new CollectorApiServer(new InetSocketAddress("127.0.0.1", 0), svc10, store, box,
+                ApiGuardTest.credential(apiKey, "2999-12-31", "total"), 30)) {
             api.start();
             assertTrue(api.address().getPort() > 0);
             assertEquals(200, dev.henrique.collector.FakeExchange.call(api, "POST", "/v1/collections",

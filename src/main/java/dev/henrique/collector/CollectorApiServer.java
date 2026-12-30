@@ -19,7 +19,8 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -28,34 +29,24 @@ import java.util.concurrent.Executors;
 
 public final class CollectorApiServer implements AutoCloseable {
     private static final int MAX_REQUEST_BYTES = 8_192;
-    private static final String OPENAPI = """
-            {"openapi":"3.1.0","info":{"title":"poc-collector API","version":"1.0.0"},
-             "paths":{
-               "/health":{"get":{"summary":"Health check","responses":{"200":{"description":"Available"}}}},
-               "/v1/sources":{"get":{"security":[{"bearerAuth":[]}],"responses":{"200":{"description":"Source capabilities"}}}},
-               "/v1/collections":{"post":{"security":[{"bearerAuth":[]}],"summary":"Collect once","responses":{"200":{"description":"Collected items"}}}},
-               "/v1/items":{"get":{"security":[{"bearerAuth":[]}],"responses":{"200":{"description":"Stored items"}}}},
-               "/v1/feeds":{"get":{"security":[{"bearerAuth":[]}],"responses":{"200":{"description":"Scheduled feeds"}}},
-                 "post":{"security":[{"bearerAuth":[]}],"summary":"Schedule a feed","responses":{"201":{"description":"Feed scheduled"}}}},
-               "/v1/feeds/{id}":{"delete":{"security":[{"bearerAuth":[]}],"responses":{"204":{"description":"Feed removed"}}}}
-             },"components":{"securitySchemes":{"bearerAuth":{"type":"http","scheme":"bearer"}}}}
-            """;
+    private static final int MAX_REQUESTS_PER_MINUTE = 120;
+    private static final System.Logger LOG = System.getLogger(CollectorApiServer.class.getName());
 
     private final HttpServer server;
     private final ExecutorService executor;
     private final CollectorService collector;
     private final CollectorStateStore store;
     private final SecretBox secretBox;
-    private final byte[] apiKey;
+    private final ApiGuard guard;
+    private final ApiDocs docs = new ApiDocs();
     private final long retentionDays;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public CollectorApiServer(InetSocketAddress address, CollectorService collector,
                               CollectorStateStore store, SecretBox secretBox,
-                              String apiKey, long retentionDays) throws IOException {
-        if (apiKey == null || apiKey.getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalArgumentException("COLLECTOR_API_KEY must contain at least 32 bytes.");
-        }
+                              String credential, long retentionDays)
+            throws IOException, NoSuchAlgorithmException {
+        this.guard = new ApiGuard(credential, MAX_REQUESTS_PER_MINUTE, Clock.systemUTC());
         if (retentionDays < 1 || retentionDays > 3_650) {
             throw new IllegalArgumentException("COLLECTOR_RETENTION_DAYS must be between 1 and 3650.");
         }
@@ -63,7 +54,6 @@ public final class CollectorApiServer implements AutoCloseable {
         this.collector = collector;
         this.store = store;
         this.secretBox = secretBox;
-        this.apiKey = apiKey.getBytes(StandardCharsets.UTF_8);
         this.retentionDays = retentionDays;
         this.executor = Executors.newFixedThreadPool(8);
         server.setExecutor(executor);
@@ -92,15 +82,16 @@ public final class CollectorApiServer implements AutoCloseable {
                 send(exchange, 200, "{\"status\":\"UP\"}");
                 return;
             }
-            if ("GET".equals(method) && "/openapi.json".equals(path)) {
-                send(exchange, 200, OPENAPI);
+            int decision = guard.check(exchange);
+            if (decision != ApiGuard.ALLOWED) {
+                refuse(exchange, decision);
                 return;
             }
-            if (!authorized(exchange)) {
-                send(exchange, 401, "{\"error\":\"unauthorized\"}");
-                return;
-            }
-            if ("GET".equals(method) && "/v1/sources".equals(path)) {
+            ApiDocs.Page page = docs.find(path);
+            if ("GET".equals(method) && page != null) {
+                exchange.getResponseHeaders().set("Content-Security-Policy", ApiDocs.CONTENT_SECURITY_POLICY);
+                send(exchange, 200, page.contentType(), page.body());
+            } else if ("GET".equals(method) && "/v1/sources".equals(path)) {
                 send(exchange, 200, sourceJson(collector.sources()));
             } else if ("POST".equals(method) && "/v1/collections".equals(path)) {
                 collectOnce(exchange);
@@ -122,8 +113,25 @@ public final class CollectorApiServer implements AutoCloseable {
         } catch (RuntimeException e) {
             send(exchange, 500, "{\"error\":\"internal_error\"}");
         } finally {
+            // Sem corpo, filtros da consulta nem chave: só o necessário para auditar o uso.
+            LOG.log(System.Logger.Level.INFO, "api-interna metodo={0} rota={1} status={2} ip={3}",
+                    exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(),
+                    exchange.getResponseCode(), exchange.getRemoteAddress().getAddress().getHostAddress());
             exchange.close();
         }
+    }
+
+    private static void refuse(HttpExchange exchange, int status) throws IOException {
+        String error = switch (status) {
+            case ApiGuard.READ_ONLY_KEY -> "read_only_key";
+            case ApiGuard.TOO_MANY_REQUESTS -> "too_many_requests";
+            default -> "unauthorized";
+        };
+        if (status == ApiGuard.TOO_MANY_REQUESTS) exchange.getResponseHeaders().set("Retry-After", "60");
+        if (status == ApiGuard.UNAUTHORIZED) {
+            exchange.getResponseHeaders().set("WWW-Authenticate", "Basic realm=\"API interna\", charset=\"UTF-8\"");
+        }
+        send(exchange, status, "{\"error\":\"" + error + "\"}");
     }
 
     private void collectOnce(HttpExchange exchange) throws IOException {
@@ -234,13 +242,6 @@ public final class CollectorApiServer implements AutoCloseable {
         return result;
     }
 
-    private boolean authorized(HttpExchange exchange) {
-        String header = exchange.getRequestHeaders().getFirst("Authorization");
-        if (header == null || !header.startsWith("Bearer ")) return false;
-        byte[] supplied = header.substring("Bearer ".length()).getBytes(StandardCharsets.UTF_8);
-        return MessageDigest.isEqual(apiKey, supplied);
-    }
-
     private static String sourceJson(List<SourceCapability> sources) {
         StringBuilder json = new StringBuilder("[");
         for (int i = 0; i < sources.size(); i++) {
@@ -259,8 +260,13 @@ public final class CollectorApiServer implements AutoCloseable {
     }
 
     private static void send(HttpExchange exchange, int status, String json) throws IOException {
-        byte[] body = json.getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        send(exchange, status, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void send(HttpExchange exchange, int status, String contentType, byte[] body) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", contentType);
+        exchange.getResponseHeaders().set("X-Frame-Options", "DENY");
+        exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         if (status == 204) {
@@ -276,7 +282,8 @@ public final class CollectorApiServer implements AutoCloseable {
         Runtime.getRuntime().addShutdownHook(new Thread(handle::close));
     }
 
-    static ServiceHandle startFromEnvironment(java.util.Map<String, String> environment) throws IOException {
+    static ServiceHandle startFromEnvironment(java.util.Map<String, String> environment)
+            throws IOException, NoSuchAlgorithmException {
         var fetcher = new JdkHttpFeedFetcher();
         var parser = new RssFeedParser();
         var registry = new SourceRegistry();
@@ -284,7 +291,7 @@ public final class CollectorApiServer implements AutoCloseable {
                 new GoogleNewsCollector(fetcher, parser),
                 new WordPressFeedCollector(fetcher, parser));
         SecretBox secretBox = SecretBox.fromEnvironment(environment.get("COLLECTOR_SECRET_KEY"));
-        String apiKey = environment.get("COLLECTOR_API_KEY");
+        String credential = environment.get("INTERNAL_API_CREDENTIAL");
         long retentionDays = parseLong(environment.getOrDefault("COLLECTOR_RETENTION_DAYS", "30"), "COLLECTOR_RETENTION_DAYS");
         long portValue = parseLong(environment.getOrDefault("COLLECTOR_PORT", "8090"), "COLLECTOR_PORT");
         if (portValue < 0 || portValue > 65_535) {
@@ -298,7 +305,7 @@ public final class CollectorApiServer implements AutoCloseable {
         var store = new CollectorStateStore(dataFile, publishEvents);
         var scheduler = new CollectorScheduler(collector, store, secretBox, retentionDays);
         var api = new CollectorApiServer(new InetSocketAddress(address, port), collector, store,
-                secretBox, apiKey, retentionDays);
+                secretBox, credential, retentionDays);
         CollectorKafkaOutbox outbox = null;
         try {
             store.deleteExpired(Instant.now().minusSeconds(retentionDays * 86_400));
