@@ -1,0 +1,218 @@
+{
+  "info": {
+    "_postman_id": "99178eb2-3152-5261-946d-0c2feea6f733",
+    "name": "poc-collector",
+    "description": "Gerada a partir do OpenAPI. A chave fica só na variável secreta apiKey do ambiente.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Acesso liberado', () => pm.expect(pm.response.code).to.not.be.oneOf([401, 403, 429]));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "GET /health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "health"
+          ]
+        },
+        "description": "Verifica se o serviço está no ar",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "GET /v1/sources",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/sources",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "sources"
+          ]
+        },
+        "description": "Lista as fontes e a situação de cada uma"
+      }
+    },
+    {
+      "name": "POST /v1/collections",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/collections",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "collections"
+          ]
+        },
+        "description": "Coleta uma vez e guarda os itens",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"source\": \"GITHUB\",\n  \"input\": \"spring boot\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET /v1/items",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/items",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "items"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "source",
+              "value": "",
+              "disabled": true
+            }
+          ]
+        },
+        "description": "Lista os itens guardados"
+      }
+    },
+    {
+      "name": "GET /v1/feeds",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/feeds",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "feeds"
+          ]
+        },
+        "description": "Lista os agendamentos"
+      }
+    },
+    {
+      "name": "POST /v1/feeds",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/feeds",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "feeds"
+          ]
+        },
+        "description": "Agenda uma coleta",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"source\": \"GITHUB\",\n  \"input\": \"spring boot\",\n  \"intervalSeconds\": 3600\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const corpo = pm.response.json();",
+              "if (corpo.id) pm.collectionVariables.set('feedId', corpo.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "DELETE /v1/feeds/{id}",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/feeds/:id",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "feeds",
+            ":id"
+          ],
+          "variable": [
+            {
+              "key": "id",
+              "value": "{{feedId}}"
+            }
+          ]
+        },
+        "description": "Remove um agendamento"
+      }
+    }
+  ]
+}

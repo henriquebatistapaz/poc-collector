@@ -29,7 +29,7 @@ class CollectorApiServerTest {
         var store = new CollectorStateStore(temporaryDirectory.resolve("collector.json"));
         var secretBox = new SecretBox(ENCRYPTION_KEY);
         try (var api = new CollectorApiServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
-                collector, store, secretBox, API_KEY, 30)) {
+                collector, store, secretBox, ApiGuardTest.credential(API_KEY, "2999-12-31", "total"), 30)) {
             api.start();
             assertTrue(api.address().getPort() > 0);
 
@@ -42,9 +42,11 @@ class CollectorApiServerTest {
                     health.getResponseHeaders().getFirst("Content-Type"));
             assertEquals("no-store", health.getResponseHeaders().getFirst("Cache-Control"));
 
-            FakeExchange openapi = FakeExchange.call(api, "GET", "/openapi.json", null, null);
+            FakeExchange openapi = FakeExchange.call(api, "GET", "/openapi.json", "Bearer " + API_KEY, null);
             assertEquals(200, openapi.status);
             assertTrue(new ObjectMapper().readTree(openapi.bodyText()).path("paths").has("/v1/feeds"));
+
+            assertEquals(404, authorized(api, "/docs/", "POST", "{}").status);
 
             FakeExchange unauthorized = FakeExchange.call(api, "GET", "/v1/sources", null, null);
             assertEquals(401, unauthorized.status);
